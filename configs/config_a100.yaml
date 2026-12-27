@@ -34,6 +34,10 @@ data:
   eval_en_output: "data/eval_en.jsonl"
   eval_id_output: "data/eval_id.jsonl"
 
+sft:
+  per_device_train_batch_size: 8
+  gradient_accumulation_steps: 2
+
 grpo:
   output_dir: "outputs/ai-tool-calling"
   learning_rate: 2.0e-6

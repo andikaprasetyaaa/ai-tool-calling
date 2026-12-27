@@ -47,11 +47,16 @@ def main() -> None:
     parser.add_argument("--output-dir", default="outputs/ai-tool-calling-sft", help="Where to save SFT adapter.")
     parser.add_argument("--epochs", type=float, default=2.0, help="Number of SFT warmup epochs.")
     parser.add_argument("--save-steps", type=int, default=500, help="Save checkpoint every N steps for long runs.")
+    parser.add_argument("--batch-size", type=int, default=None, help="Override per_device_train_batch_size.")
+    parser.add_argument("--grad-accum", type=int, default=None, help="Override gradient_accumulation_steps.")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
     model_cfg = cfg["model"]
     data_cfg = cfg["data"]
+    sft_cfg = cfg.get("sft", {})
+    batch_size = args.batch_size or int(sft_cfg.get("per_device_train_batch_size", 2))
+    grad_accum = args.grad_accum or int(sft_cfg.get("gradient_accumulation_steps", 4))
 
     from unsloth import FastLanguageModel, is_bfloat16_supported
     from trl import SFTConfig, SFTTrainer
@@ -91,8 +96,8 @@ def main() -> None:
     sft_args = SFTConfig(
         output_dir=args.output_dir,
         dataset_text_field="text",
-        per_device_train_batch_size=2,
-        gradient_accumulation_steps=4,
+        per_device_train_batch_size=batch_size,
+        gradient_accumulation_steps=grad_accum,
         learning_rate=2.0e-4,
         num_train_epochs=args.epochs,
         logging_steps=10 if len(dataset) < 5000 else 50,
@@ -114,7 +119,7 @@ def main() -> None:
         args=sft_args,
     )
 
-    print("[INFO] Starting SFT warmup...")
+    print(f"[INFO] Starting SFT warmup (batch_size={batch_size}, grad_accum={grad_accum})...")
     trainer.train()
 
     os.makedirs(args.output_dir, exist_ok=True)
