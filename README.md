@@ -31,7 +31,8 @@ Built to replace fragile prompt-engineered API calls in automation pipelines (n8
 │   ├── train_grpo.py        # Unsloth + TRL GRPOTrainer script (T4 4-bit QLoRA)
 │   ├── eval.py              # Base vs GRPO evaluation harness (EN & ID breakdown)
 │   ├── export_gguf.py       # Export fine-tuned adapter to GGUF (Q4_K_M)
-│   └── demo_cli.py          # Interactive offline Ollama demo executing mock tools
+│   ├── demo_cli.py          # Interactive offline Ollama demo executing mock tools
+│   └── mcp_server.py        # Local MCP server for Claude Code / Claude Desktop
 ├── Modelfile                # Ollama model definition
 ├── requirements.txt
 └── README.md
@@ -84,6 +85,14 @@ python -m src.export_gguf --config configs/config.yaml
 ollama create ai-tool-calling -f Modelfile
 python -m src.demo_cli --model ai-tool-calling
 ```
+
+### 7. Use as a Local MCP Server (Claude Code / Hybrid Agent)
+Offload fast, repetitive EN/ID chat-to-JSON parsing from Claude to your offline Ollama model:
+```bash
+pip install mcp
+claude mcp add local-tool-caller -- python -m src.mcp_server
+```
+*(Configure via `OLLAMA_URL` and `OLLAMA_MODEL` env vars; defaults to `http://localhost:11434` and `ai-tool-calling`.)*
 
 ---
 
