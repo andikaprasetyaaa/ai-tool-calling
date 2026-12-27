@@ -84,7 +84,11 @@ def evaluate_split(model: Any, tokenizer: Any, rows: List[Dict[str, Any]], max_n
         latencies.append(dt)
 
         gen_tokens = outputs[0][inputs["input_ids"].shape[1] :]
-        pred_text = tokenizer.decode(gen_tokens, skip_special_tokens=True)
+        # Keep <tool_call> and </tool_call> which are special tokens in Qwen2.5!
+        pred_text = tokenizer.decode(gen_tokens, skip_special_tokens=False)
+        for tok in ("<|im_end|>", "<|endoftext|>", "<|im_start|>"):
+            pred_text = pred_text.replace(tok, "")
+        pred_text = pred_text.strip()
         res = score_prediction(pred_text, row["expected"])
 
         for k in totals:
