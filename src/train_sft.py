@@ -45,7 +45,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run fast SFT warmup before GRPO.")
     parser.add_argument("--config", default="configs/config.yaml", help="Path to config YAML.")
     parser.add_argument("--output-dir", default="outputs/ai-tool-calling-sft", help="Where to save SFT adapter.")
-    parser.add_argument("--epochs", type=float, default=1.0, help="Number of SFT warmup epochs.")
+    parser.add_argument("--epochs", type=float, default=2.0, help="Number of SFT warmup epochs.")
     args = parser.parse_args()
 
     cfg = load_config(args.config)

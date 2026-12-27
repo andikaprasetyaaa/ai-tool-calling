@@ -74,23 +74,49 @@ def main() -> None:
     from trl import GRPOConfig, GRPOTrainer
 
     print(f"[INFO] Loading starting model: {start_model}")
+    is_adapter = os.path.isdir(start_model) and os.path.exists(
+        os.path.join(start_model, "adapter_config.json")
+    )
+
+    if is_adapter:
+        # Merge the SFT LoRA adapter into a clean standalone checkpoint first so
+        # Unsloth + TRL GRPOTrainer cannot silently drop or overwrite SFT weights.
+        merged_tmp = "outputs/sft-merged-for-grpo"
+        print(f"[INFO] Detected LoRA adapter at {start_model}; merging into {merged_tmp} before GRPO...")
+        sft_model, sft_tokenizer = FastLanguageModel.from_pretrained(
+            model_name=start_model,
+            max_seq_length=model_cfg["max_seq_length"],
+            load_in_4bit=model_cfg["load_in_4bit"],
+        )
+        os.makedirs(merged_tmp, exist_ok=True)
+        sft_model.save_pretrained_merged(merged_tmp, sft_tokenizer, save_method="merged_16bit")
+        del sft_model
+        try:
+            import torch
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
+        model_to_load = merged_tmp
+    else:
+        model_to_load = start_model
+
+    print(f"[INFO] Loading model for GRPO RL training: {model_to_load}")
     model, tokenizer = FastLanguageModel.from_pretrained(
-        model_name=start_model,
+        model_name=model_to_load,
         max_seq_length=model_cfg["max_seq_length"],
         load_in_4bit=model_cfg["load_in_4bit"],
         fast_inference=False,  # Safer memory profile on free Colab T4 (16GB VRAM)
     )
 
-    if not args.model:
-        model = FastLanguageModel.get_peft_model(
-            model,
-            r=model_cfg["lora_r"],
-            target_modules=model_cfg["target_modules"],
-            lora_alpha=model_cfg["lora_alpha"],
-            lora_dropout=model_cfg["lora_dropout"],
-            use_gradient_checkpointing="unsloth",
-            random_state=data_cfg["seed"],
-        )
+    model = FastLanguageModel.get_peft_model(
+        model,
+        r=model_cfg["lora_r"],
+        target_modules=model_cfg["target_modules"],
+        lora_alpha=model_cfg["lora_alpha"],
+        lora_dropout=model_cfg["lora_dropout"],
+        use_gradient_checkpointing="unsloth",
+        random_state=data_cfg["seed"],
+    )
 
     train_path = data_cfg["train_output"]
     if not os.path.exists(train_path):

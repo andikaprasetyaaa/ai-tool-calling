@@ -22,7 +22,8 @@ data:
   max_en_train: 800
   max_en_eval: 100
   id_seed_path: "data/id_eval_seed.jsonl"
-  id_train_ratio: 0.5
+  id_train_ratio: 0.67
+  id_upsample: 3
   seed: 42
   train_output: "data/train.jsonl"
   eval_en_output: "data/eval_en.jsonl"
@@ -30,20 +31,20 @@ data:
 
 grpo:
   output_dir: "outputs/ai-tool-calling"
-  learning_rate: 5.0e-6
+  learning_rate: 2.0e-6
   per_device_train_batch_size: 1
   gradient_accumulation_steps: 4
   num_generations: 4
   max_prompt_length: 768
   max_completion_length: 512
-  max_steps: 200
+  max_steps: 100
   logging_steps: 5
   save_steps: 50
   warmup_ratio: 0.1
   weight_decay: 0.01
   lr_scheduler_type: "cosine"
   optim: "adamw_8bit"
-  beta: 0.01
+  beta: 0.04
 
 export:
   merged_dir: "outputs/ai-tool-calling-merged"

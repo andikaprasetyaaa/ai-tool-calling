@@ -229,14 +229,20 @@ def main() -> None:
     id_rows = load_id_seed(data_cfg["id_seed_path"])
     id_train, id_eval = split_id_dataset(id_rows, data_cfg["id_train_ratio"], data_cfg["seed"])
 
-    train_all = en_train + id_train
+    id_upsample = int(data_cfg.get("id_upsample", 1))
+    id_train_balanced = id_train * max(id_upsample, 1)
+
+    train_all = en_train + id_train_balanced
     rng.shuffle(train_all)
 
     save_jsonl(data_cfg["train_output"], train_all)
     save_jsonl(data_cfg["eval_en_output"], en_eval)
     save_jsonl(data_cfg["eval_id_output"], id_eval)
 
-    print(f"[DONE] Saved {len(train_all)} train rows -> {data_cfg['train_output']} (EN={len(en_train)}, ID={len(id_train)})")
+    print(
+        f"[DONE] Saved {len(train_all)} train rows -> {data_cfg['train_output']} "
+        f"(EN={len(en_train)}, ID={len(id_train_balanced)} [{len(id_train)} unique x{id_upsample}])"
+    )
     print(f"[DONE] Saved {len(en_eval)} EN eval rows -> {data_cfg['eval_en_output']}")
     print(f"[DONE] Saved {len(id_eval)} ID eval rows -> {data_cfg['eval_id_output']}")
 
