@@ -42,6 +42,12 @@ def _wrap_reward_preserve_special_tokens(fn, tokenizer, state):
         else:
             completions_to_score = completions
 
+        # Deserialize JSON-encoded metadata columns added to avoid PyArrow mixed-type errors
+        if "expected" in kwargs and kwargs["expected"] and isinstance(kwargs["expected"][0], str):
+            kwargs["expected"] = [json.loads(x) for x in kwargs["expected"]]
+        if "tools" in kwargs and kwargs["tools"] and isinstance(kwargs["tools"][0], str):
+            kwargs["tools"] = [json.loads(x) for x in kwargs["tools"]]
+
         if not state["logged"] and completions_to_score:
             state["logged"] = True
             sample = str(completions_to_score[0])[:240]
@@ -131,7 +137,20 @@ def main() -> None:
         rng = random.Random(data_cfg["seed"])
         rng.shuffle(raw_rows)
         raw_rows = raw_rows[: args.max_train_samples]
-    dataset = Dataset.from_list(raw_rows)
+
+    # Store nested `tools` and `expected` dicts as JSON strings so PyArrow never fails
+    # with `ArrowInvalid: cannot mix list and non-list, non-null values` on Glaive schemas.
+    arrow_rows = [
+        {
+            "id": str(r.get("id", "")),
+            "language": str(r.get("language", "en")),
+            "prompt": r["prompt"],
+            "tools": json.dumps(r.get("tools", []), ensure_ascii=False),
+            "expected": json.dumps(r.get("expected", {}), ensure_ascii=False),
+        }
+        for r in raw_rows
+    ]
+    dataset = Dataset.from_list(arrow_rows)
     print(f"[INFO] Loaded {len(dataset)} GRPO training prompts from {train_path}")
 
     # Build GRPOConfig kwargs and drop arguments removed in newer TRL versions

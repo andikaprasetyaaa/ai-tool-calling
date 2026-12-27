@@ -66,22 +66,37 @@ flowchart LR
 
 ---
 
-## Verified Benchmark Results (Colab T4, 4-bit QLoRA)
+## Verified Benchmark Results
 
-![Benchmark Chart: Base vs SFT](assets/benchmark_chart.png)
+![Benchmark Chart: Qwen2.5-7B Base vs SFT (63,909 rows)](assets/benchmark_chart.png)
 
-Evaluated on **50 held-out EN prompts** (`NousResearch/hermes-function-calling-v1`) and **10 held-out casual ID prompts** (`data/id_eval_seed.jsonl`).
+### Run 2 — `Qwen2.5-7B-Instruct` on **63,909 rows** (NVIDIA L4, `glaive-function-calling-v2` + ID)
+Trained for 1 epoch (`4,687` packed steps, `3h 54m`, **loss `1.428 → 0.0566`**) on `62,909` EN + `1,000` balanced ID examples (`40` unique × `25`). Evaluated on **100 held-out EN** and **20 held-out casual ID** prompts.
 
-- **Strict** = requires exact `<tool_call>...</tool_call>` XML wrapper + Pydantic-valid JSON (what strict automation parsers require).
-- **Lenient** = extracts the first Pydantic-valid `ToolCallSchema` JSON anywhere in the output (fair baseline for raw tool-calling ability).
+| Model | Split | Strict JSON | Strict Tool | Strict Arg | Lenient JSON | Lenient Tool | Lenient Arg | Avg Latency |
+|---|---|---|---|---|---|---|---|---|
+| Base `Qwen2.5-7B-Instruct` | EN | `46.0%` | `46.0%` | `21.0%` | `97.0%` | `97.0%` | `54.0%` | `1.561s` |
+| Base `Qwen2.5-7B-Instruct` | ID | `35.0%` | `35.0%` | `25.0%` | `100.0%` | `100.0%` | `50.0%` | `1.898s` |
+| **`ai-tool-calling-7B` (SFT, 63.9k)** | **EN** | **`100.0%`** | **`100.0%`** | **`68.0%`** | **`100.0%`** | **`100.0%`** | **`68.0%`** | **`1.586s`** |
+| **`ai-tool-calling-7B` (SFT, 63.9k)** | **ID** | **`100.0%`** | **`100.0%`** | **`65.0%`** | **`100.0%`** | **`100.0%`** | **`65.0%`** | **`1.525s`** |
+
+> **Highlights:**
+> - **100.0% Strict JSON & 100.0% Strict Tool Accuracy** on **both** English (`n=100`) and casual Indonesian (`n=20`)!
+> - **Strict Exact Argument Match** jumped **+47.0%** on EN (`21.0% → 68.0%`) and **+40.0%** on ID (`25.0% → 65.0%`).
+> - **Indonesian Latency** dropped **19.7%** (`1.898s → 1.525s`).
+
+### Run 1 — `Qwen2.5-1.5B-Instruct` on **810 rows** (Free Colab T4, `hermes-function-calling-v1`)
+Evaluated on 50 held-out EN and 10 held-out ID prompts (`5 min` training).
 
 | Model | Split | Strict JSON | Strict Tool | Strict Arg | Lenient JSON | Lenient Tool | Lenient Arg | Avg Latency |
 |---|---|---|---|---|---|---|---|---|
 | Base `Qwen2.5-1.5B-Instruct` | EN | `0.0%` | `0.0%` | `0.0%` | `70.0%` | `62.0%` | `46.0%` | `2.204s` |
 | Base `Qwen2.5-1.5B-Instruct` | ID | `0.0%` | `0.0%` | `0.0%` | `100.0%` | `90.0%` | `20.0%` | `1.019s` |
-| **`ai-tool-calling` (SFT, 1 epoch)** | **EN** | **`96.0%`** | **`90.0%`** | **`68.0%`** | **`96.0%`** | **`90.0%`** | **`68.0%`** | **`1.584s`** |
-| **`ai-tool-calling` (SFT, 1 epoch)** | **ID** | **`80.0%`** | **`60.0%`** | **`10.0%`** | **`80.0%`** | **`60.0%`** | **`10.0%`** | **`1.076s`** |
-| `ai-tool-calling` (v2: A100 7B / SFT 2ep + merged GRPO) | EN / ID | _Pending run_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
+| **`ai-tool-calling-1.5B` (SFT, 810)** | **EN** | **`96.0%`** | **`90.0%`** | **`68.0%`** | **`96.0%`** | **`90.0%`** | **`68.0%`** | **`1.584s`** |
+| **`ai-tool-calling-1.5B` (SFT, 810)** | **ID** | **`80.0%`** | **`60.0%`** | **`10.0%`** | **`80.0%`** | **`60.0%`** | **`10.0%`** | **`1.076s`** |
+
+- **Strict** = requires exact `<tool_call>...</tool_call>` XML wrapper + Pydantic-valid JSON (what strict automation parsers require).
+- **Lenient** = extracts the first Pydantic-valid `ToolCallSchema` JSON anywhere in the output (fair baseline for raw tool-calling ability).
 
 ### Before vs After (Real Output on Indonesian Input)
 
@@ -224,11 +239,12 @@ claude mcp add local-tool-caller -- python -m src.mcp_server
 ---
 
 ## Roadmap
-- [x] Bilingual EN + ID dataset loader & 60-prompt casual Indonesian benchmark
-- [x] SFT warmup + merged GRPO RL pipeline (T4 1.5B & A100 7B presets)
+- [x] Bilingual EN + ID dataset loader (`hermes` + `glaive-function-calling-v2` 113k) & 60-prompt ID benchmark
+- [x] **100.0% Strict JSON & Tool Accuracy** on `Qwen2.5-7B` (63,909 rows, EN + ID)
+- [x] SFT warmup + merged GRPO RL pipeline (T4 1.5B & A100/L4 7B presets)
 - [x] Strict + Lenient Pydantic evaluation harness
 - [x] GGUF `Q4_K_M` export + offline Ollama CLI demo
 - [x] Local FastMCP server for Claude Code hybrid workflows
-- [ ] Publish A100 `Qwen2.5-7B` SFT+GRPO benchmark results
+- [ ] Run GRPO polish stage on top of the 7B 63.9k SFT checkpoint
 - [ ] Add FastAPI + n8n webhook wrapper example
 - [ ] Publish final GGUF weights to Hugging Face Hub
