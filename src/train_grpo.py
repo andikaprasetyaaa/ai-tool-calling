@@ -1,6 +1,7 @@
 """Train TinyAgent-GRPO using Unsloth + TRL GRPOTrainer (Colab T4 4-bit QLoRA ready)."""
 
 import argparse
+import inspect
 import json
 import os
 from typing import Any, Dict, List
@@ -72,27 +73,36 @@ def main() -> None:
     dataset = Dataset.from_list(raw_rows)
     print(f"[INFO] Loaded {len(dataset)} GRPO training prompts from {train_path}")
 
-    training_args = GRPOConfig(
-        output_dir=grpo_cfg["output_dir"],
-        learning_rate=grpo_cfg["learning_rate"],
-        per_device_train_batch_size=grpo_cfg["per_device_train_batch_size"],
-        gradient_accumulation_steps=grpo_cfg["gradient_accumulation_steps"],
-        num_generations=grpo_cfg["num_generations"],
-        max_prompt_length=grpo_cfg["max_prompt_length"],
-        max_completion_length=grpo_cfg["max_completion_length"],
-        max_steps=grpo_cfg["max_steps"],
-        logging_steps=grpo_cfg["logging_steps"],
-        save_steps=grpo_cfg["save_steps"],
-        warmup_ratio=grpo_cfg["warmup_ratio"],
-        weight_decay=grpo_cfg["weight_decay"],
-        lr_scheduler_type=grpo_cfg["lr_scheduler_type"],
-        optim=grpo_cfg["optim"],
-        beta=grpo_cfg["beta"],
-        bf16=is_bfloat16_supported(),
-        fp16=not is_bfloat16_supported(),
-        report_to="none",
-        seed=data_cfg["seed"],
-    )
+    # Build GRPOConfig kwargs and drop arguments removed in newer TRL versions
+    grpo_kwargs: Dict[str, Any] = {
+        "output_dir": grpo_cfg["output_dir"],
+        "learning_rate": grpo_cfg["learning_rate"],
+        "per_device_train_batch_size": grpo_cfg["per_device_train_batch_size"],
+        "gradient_accumulation_steps": grpo_cfg["gradient_accumulation_steps"],
+        "num_generations": grpo_cfg["num_generations"],
+        "max_prompt_length": grpo_cfg["max_prompt_length"],
+        "max_completion_length": grpo_cfg["max_completion_length"],
+        "max_steps": grpo_cfg["max_steps"],
+        "logging_steps": grpo_cfg["logging_steps"],
+        "save_steps": grpo_cfg["save_steps"],
+        "warmup_ratio": grpo_cfg["warmup_ratio"],
+        "weight_decay": grpo_cfg["weight_decay"],
+        "lr_scheduler_type": grpo_cfg["lr_scheduler_type"],
+        "optim": grpo_cfg["optim"],
+        "beta": grpo_cfg["beta"],
+        "bf16": is_bfloat16_supported(),
+        "fp16": not is_bfloat16_supported(),
+        "report_to": "none",
+        "seed": data_cfg["seed"],
+    }
+    accepted = set(inspect.signature(GRPOConfig.__init__).parameters.keys())
+    dropped = [k for k in list(grpo_kwargs.keys()) if k not in accepted]
+    if dropped:
+        print(f"[INFO] Skipping unsupported GRPOConfig args for this TRL version: {dropped}")
+        for k in dropped:
+            grpo_kwargs.pop(k)
+
+    training_args = GRPOConfig(**grpo_kwargs)
 
     trainer = GRPOTrainer(
         model=model,

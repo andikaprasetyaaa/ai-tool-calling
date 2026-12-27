@@ -6,6 +6,7 @@ Sources:
 """
 
 import argparse
+import ast
 import json
 import os
 import random
@@ -45,30 +46,38 @@ def build_prompt_messages(tools: List[Dict[str, Any]], user_message: str) -> Lis
     ]
 
 
+def _safe_parse_obj(raw: str) -> Any:
+    """Parse JSON first, falling back to Python literal (handles single-quoted dicts)."""
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        try:
+            return ast.literal_eval(raw)
+        except (ValueError, SyntaxError):
+            return None
+
+
 def parse_hermes_tools(system_content: str) -> Optional[List[Dict[str, Any]]]:
     match = TOOLS_BLOCK_RE.search(system_content)
     if not match:
         return None
     raw = match.group(1).strip()
-    try:
-        parsed = json.loads(raw)
-        if isinstance(parsed, list):
-            return [normalize_tool_schema(t) for t in parsed if isinstance(t, dict)]
-        if isinstance(parsed, dict):
-            return [normalize_tool_schema(parsed)]
-    except json.JSONDecodeError:
-        # Hermes sometimes stores one JSON object per line inside <tools>...</tools>
-        tools = []
-        for line in raw.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                tools.append(normalize_tool_schema(json.loads(line)))
-            except json.JSONDecodeError:
-                return None
-        return tools if tools else None
-    return None
+    parsed = _safe_parse_obj(raw)
+    if isinstance(parsed, list):
+        return [normalize_tool_schema(t) for t in parsed if isinstance(t, dict)]
+    if isinstance(parsed, dict):
+        return [normalize_tool_schema(parsed)]
+
+    # Hermes sometimes stores one JSON/dict object per line inside <tools>...</tools>
+    tools = []
+    for line in raw.splitlines():
+        line = line.strip().rstrip(",")
+        if not line:
+            continue
+        obj = _safe_parse_obj(line)
+        if isinstance(obj, dict):
+            tools.append(normalize_tool_schema(obj))
+    return tools if tools else None
 
 
 def normalize_tool_schema(tool: Dict[str, Any]) -> Dict[str, Any]:
@@ -96,14 +105,16 @@ def parse_hermes_row(row: Dict[str, Any], idx: int) -> Optional[Dict[str, Any]]:
         elif role in ("gpt", "assistant") and expected_call is None:
             m = TOOL_CALL_RE.search(value)
             if m:
-                try:
-                    call_obj = json.loads(m.group(1))
-                    if isinstance(call_obj, dict) and "name" in call_obj and "arguments" in call_obj:
-                        expected_call = {
-                            "name": call_obj["name"],
-                            "arguments": call_obj["arguments"] if isinstance(call_obj["arguments"], dict) else {},
-                        }
-                except json.JSONDecodeError:
+                call_obj = _safe_parse_obj(m.group(1).strip())
+                if isinstance(call_obj, dict) and "name" in call_obj and "arguments" in call_obj:
+                    args_obj = call_obj["arguments"]
+                    if isinstance(args_obj, str):
+                        args_obj = _safe_parse_obj(args_obj) or {}
+                    expected_call = {
+                        "name": call_obj["name"],
+                        "arguments": args_obj if isinstance(args_obj, dict) else {},
+                    }
+                else:
                     return None
 
     if not system_msg or not user_msg or expected_call is None:
@@ -172,6 +183,10 @@ def main() -> None:
             en_records.append(parsed)
 
     print(f"[INFO] Parsed {len(en_records)} valid single-turn EN tool-calling records.")
+    if not en_records and len(raw_ds) > 0:
+        print(f"[WARN] 0 EN rows parsed! Sample row keys={list(raw_ds[0].keys())}")
+        sample_conv = raw_ds[0].get("conversations", [])[:3]
+        print(f"[WARN] Sample conversations preview={str(sample_conv)[:600]}")
     rng.shuffle(en_records)
 
     n_eval = min(data_cfg["max_en_eval"], len(en_records) // 5)
