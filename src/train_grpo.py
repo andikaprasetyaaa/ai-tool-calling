@@ -30,6 +30,7 @@ def load_jsonl(path: str) -> List[Dict[str, Any]]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run GRPO fine-tuning with Unsloth.")
     parser.add_argument("--config", default="configs/config.yaml", help="Path to config YAML.")
+    parser.add_argument("--model", default=None, help="Override starting model/adapter path (e.g. outputs/ai-tool-calling-sft).")
     parser.add_argument("--max-steps", type=int, default=None, help="Override max training steps.")
     args = parser.parse_args()
 
@@ -38,6 +39,7 @@ def main() -> None:
     data_cfg = cfg["data"]
     grpo_cfg = cfg["grpo"]
 
+    start_model = args.model or model_cfg["base_model"]
     if args.max_steps is not None:
         grpo_cfg["max_steps"] = args.max_steps
 
@@ -45,23 +47,24 @@ def main() -> None:
     from unsloth import FastLanguageModel, is_bfloat16_supported
     from trl import GRPOConfig, GRPOTrainer
 
-    print(f"[INFO] Loading base model: {model_cfg['base_model']}")
+    print(f"[INFO] Loading starting model: {start_model}")
     model, tokenizer = FastLanguageModel.from_pretrained(
-        model_name=model_cfg["base_model"],
+        model_name=start_model,
         max_seq_length=model_cfg["max_seq_length"],
         load_in_4bit=model_cfg["load_in_4bit"],
         fast_inference=False,  # Safer memory profile on free Colab T4 (16GB VRAM)
     )
 
-    model = FastLanguageModel.get_peft_model(
-        model,
-        r=model_cfg["lora_r"],
-        target_modules=model_cfg["target_modules"],
-        lora_alpha=model_cfg["lora_alpha"],
-        lora_dropout=model_cfg["lora_dropout"],
-        use_gradient_checkpointing="unsloth",
-        random_state=data_cfg["seed"],
-    )
+    if not args.model:
+        model = FastLanguageModel.get_peft_model(
+            model,
+            r=model_cfg["lora_r"],
+            target_modules=model_cfg["target_modules"],
+            lora_alpha=model_cfg["lora_alpha"],
+            lora_dropout=model_cfg["lora_dropout"],
+            use_gradient_checkpointing="unsloth",
+            random_state=data_cfg["seed"],
+        )
 
     train_path = data_cfg["train_output"]
     if not os.path.exists(train_path):
