@@ -6,7 +6,7 @@
 #   python -m src.eval --config configs/config_a100.yaml --model outputs/ai-tool-calling --max-samples 100
 
 model:
-  base_model: "unsloth/Qwen2.5-3B-Instruct-bnb-4bit"
+  base_model: "unsloth/Qwen2.5-7B-Instruct-bnb-4bit"
   max_seq_length: 2048
   load_in_4bit: true
   lora_r: 32

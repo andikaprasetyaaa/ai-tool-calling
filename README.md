@@ -23,7 +23,7 @@ Built to replace fragile prompt-engineered API calls in automation pipelines (n8
 .
 ├── configs/
 │   ├── config.yaml          # Default T4 (16GB) preset — Qwen2.5-1.5B
-│   └── config_a100.yaml     # A100/L4 preset — Qwen2.5-3B, LoRA r=32, GRPO G=8
+│   └── config_a100.yaml     # A100/L4 preset — Qwen2.5-7B, LoRA r=32, GRPO G=8
 ├── data/
 │   └── id_eval_seed.jsonl   # Curated casual Indonesian tool-calling seed (EN schemas)
 ├── src/
