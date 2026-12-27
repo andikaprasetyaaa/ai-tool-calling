@@ -1,0 +1,10 @@
+# Point FROM to your exported Q4_K_M GGUF file inside outputs/ai-tool-calling-gguf/
+FROM ./outputs/ai-tool-calling-gguf/unsloth.Q4_K_M.gguf
+
+PARAMETER temperature 0.0
+PARAMETER top_p 0.9
+PARAMETER stop "<|im_end|>"
+
+SYSTEM """You are a reliable function-calling AI assistant.
+You will be given a list of available tools in JSON format inside <tools>...</tools>.
+Always reason briefly inside <think>...</think> tags, then output exactly one valid JSON tool call inside <tool_call>...</tool_call> tags."""

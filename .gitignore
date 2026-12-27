@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+env/
+
+# Hugging Face / Unsloth / Training artifacts
+outputs/*
+!outputs/.gitkeep
+unsloth_compiled_cache/
+wandb/
+*.gguf
+*.safetensors
+*.bin
+*.pt
+
+# Data (generated splits can be re-created via prepare_data.py)
+data/train.jsonl
+data/eval_en.jsonl
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.env

@@ -1,0 +1,115 @@
+"""Train TinyAgent-GRPO using Unsloth + TRL GRPOTrainer (Colab T4 4-bit QLoRA ready)."""
+
+import argparse
+import json
+import os
+from typing import Any, Dict, List
+
+import yaml
+from datasets import Dataset
+
+from src.rewards import ALL_REWARD_FUNCS
+
+
+def load_config(path: str) -> Dict[str, Any]:
+    with open(path, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def load_jsonl(path: str) -> List[Dict[str, Any]]:
+    rows = []
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                rows.append(json.loads(line))
+    return rows
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run GRPO fine-tuning with Unsloth.")
+    parser.add_argument("--config", default="configs/config.yaml", help="Path to config YAML.")
+    parser.add_argument("--max-steps", type=int, default=None, help="Override max training steps.")
+    args = parser.parse_args()
+
+    cfg = load_config(args.config)
+    model_cfg = cfg["model"]
+    data_cfg = cfg["data"]
+    grpo_cfg = cfg["grpo"]
+
+    if args.max_steps is not None:
+        grpo_cfg["max_steps"] = args.max_steps
+
+    # Lazy imports so non-GPU machines can inspect/lint without CUDA errors
+    from unsloth import FastLanguageModel, is_bfloat16_supported
+    from trl import GRPOConfig, GRPOTrainer
+
+    print(f"[INFO] Loading base model: {model_cfg['base_model']}")
+    model, tokenizer = FastLanguageModel.from_pretrained(
+        model_name=model_cfg["base_model"],
+        max_seq_length=model_cfg["max_seq_length"],
+        load_in_4bit=model_cfg["load_in_4bit"],
+        fast_inference=False,  # Safer memory profile on free Colab T4 (16GB VRAM)
+    )
+
+    model = FastLanguageModel.get_peft_model(
+        model,
+        r=model_cfg["lora_r"],
+        target_modules=model_cfg["target_modules"],
+        lora_alpha=model_cfg["lora_alpha"],
+        lora_dropout=model_cfg["lora_dropout"],
+        use_gradient_checkpointing="unsloth",
+        random_state=data_cfg["seed"],
+    )
+
+    train_path = data_cfg["train_output"]
+    if not os.path.exists(train_path):
+        raise FileNotFoundError(
+            f"Training dataset not found at '{train_path}'. Run `python -m src.prepare_data` first."
+        )
+
+    raw_rows = load_jsonl(train_path)
+    dataset = Dataset.from_list(raw_rows)
+    print(f"[INFO] Loaded {len(dataset)} GRPO training prompts from {train_path}")
+
+    training_args = GRPOConfig(
+        output_dir=grpo_cfg["output_dir"],
+        learning_rate=grpo_cfg["learning_rate"],
+        per_device_train_batch_size=grpo_cfg["per_device_train_batch_size"],
+        gradient_accumulation_steps=grpo_cfg["gradient_accumulation_steps"],
+        num_generations=grpo_cfg["num_generations"],
+        max_prompt_length=grpo_cfg["max_prompt_length"],
+        max_completion_length=grpo_cfg["max_completion_length"],
+        max_steps=grpo_cfg["max_steps"],
+        logging_steps=grpo_cfg["logging_steps"],
+        save_steps=grpo_cfg["save_steps"],
+        warmup_ratio=grpo_cfg["warmup_ratio"],
+        weight_decay=grpo_cfg["weight_decay"],
+        lr_scheduler_type=grpo_cfg["lr_scheduler_type"],
+        optim=grpo_cfg["optim"],
+        beta=grpo_cfg["beta"],
+        bf16=is_bfloat16_supported(),
+        fp16=not is_bfloat16_supported(),
+        report_to="none",
+        seed=data_cfg["seed"],
+    )
+
+    trainer = GRPOTrainer(
+        model=model,
+        processing_class=tokenizer,
+        reward_funcs=ALL_REWARD_FUNCS,
+        args=training_args,
+        train_dataset=dataset,
+    )
+
+    print("[INFO] Starting GRPO training...")
+    trainer.train()
+
+    os.makedirs(grpo_cfg["output_dir"], exist_ok=True)
+    model.save_pretrained(grpo_cfg["output_dir"])
+    tokenizer.save_pretrained(grpo_cfg["output_dir"])
+    print(f"[DONE] Saved LoRA adapter + tokenizer to {grpo_cfg['output_dir']}")
+
+
+if __name__ == "__main__":
+    main()
