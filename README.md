@@ -128,3 +128,6 @@ Select `add_expense` with the required arguments extracted from the user request
 - [ ] Add multi-turn self-healing loop (feed simulated tool errors back to the agent)
 - [ ] Add FastAPI + n8n webhook wrapper example
 - [ ] Publish final GGUF weights & eval charts to Hugging Face Hub
+
+## References & Technical Notes
+See [docs/references.md](docs/references.md) for foundational papers (DeepSeekMath GRPO), Unsloth/Qwen2.5 documentation, datasets, and engineering lessons learned from our Colab T4 runs.
