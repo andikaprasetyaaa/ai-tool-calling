@@ -1,6 +1,8 @@
 # ai-tool-calling
 
-> A lightweight **1.5B–3B bilingual (EN + ID) tool-calling agent** aligned with **GRPO (Group Relative Policy Optimization)** using **Unsloth + TRL** and exported to **GGUF (`Q4_K_M`)** for 100% offline inference via **Ollama**.
+> A lightweight **1.5B–3B bilingual (EN + ID) tool-calling agent** aligned with **SFT + GRPO (Group Relative Policy Optimization)** using **Unsloth + TRL** and exported to **GGUF (`Q4_K_M`)** for 100% offline inference via **Ollama**.
+
+![ai-tool-calling offline terminal demo](assets/demo.gif)
 
 Built to replace fragile prompt-engineered API calls in automation pipelines (n8n, Telegram bots, FastAPI backends) with a fast, private, schema-validated local model.
 
@@ -109,14 +111,12 @@ Evaluated on 50 held-out **EN** prompts (`NousResearch/hermes-function-calling-v
 | Base `Qwen2.5-1.5B-Instruct` | ID | `0.0%` | `0.0%` | `0.0%` | `100.0%` | `90.0%` | `20.0%` | `1.019s` |
 | **`ai-tool-calling` (SFT, 1 epoch)** | **EN** | **`96.0%`** | **`90.0%`** | **`68.0%`** | **`96.0%`** | **`90.0%`** | **`68.0%`** | **`1.584s`** |
 | **`ai-tool-calling` (SFT, 1 epoch)** | **ID** | **`80.0%`** | **`60.0%`** | **`10.0%`** | **`80.0%`** | **`60.0%`** | **`10.0%`** | **`1.076s`** |
-| `ai-tool-calling` (GRPO, 60 steps)* | EN | `0.0%` | `0.0%` | `0.0%` | `72.0%` | `64.0%` | `48.0%` | `2.636s` |
-| `ai-tool-calling` (GRPO, 60 steps)* | ID | `0.0%` | `0.0%` | `0.0%` | `100.0%` | `90.0%` | `20.0%` | `1.176s` |
+| `ai-tool-calling` (v2: SFT 2ep + merged GRPO) | EN / ID | _Pending v2 run_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
 
 ### Key Takeaways (Honest Analysis)
-1. **Why Base scored `0.0%` on Strict:** Base `Qwen2.5-1.5B-Instruct` actually produces valid raw JSON (`70.0%` EN / `100.0%` ID lenient), but fails strict `<tool_call>` XML formatting required by automated parsers.
+1. **Why Base scored `0.0%` on Strict:** Base `Qwen2.5-1.5B-Instruct` produces valid raw JSON (`70.0%` EN / `100.0%` ID lenient), but fails strict `<tool_call>` XML formatting required by automated parsers.
 2. **SFT delivered the biggest real gain:** After 5 minutes on T4 (`810` examples: `EN=800, ID=10`), **EN Strict JSON** jumped to **`96.0%`** (Lenient JSON `+26%`, Tool Accuracy `+28%`, Exact Arg `+22%`) and average latency dropped **28%** (`2.204s → 1.584s`).
-3. **Why ID Lenient Tool dipped after SFT (`90% → 60%`):** With only `10` Indonesian training rows vs `800` English rows, mild language/domain skew reduced Indonesian flexibility. Scaling the Indonesian subset is the top next improvement.
-4. **\*About the GRPO 60-step run:** `outputs/ai-tool-calling` remained close to the base distribution (`+2%` lenient EN, `0%` strict XML), indicating the GRPO adapter run did not preserve the SFT formatting policy. The exported offline GGUF (`Qwen2.5-1.5B-Instruct.Q4_K_M.gguf`) uses the verified **SFT** checkpoint.
+3. **Why v2 is next:** The Indonesian subset was small (`10` train rows vs `800` EN), and v1 GRPO hit an adapter-merge collision (fixed in `src/train_grpo.py`). **v2** expands Indonesian examples to `60` unique rows (`3x` upsampled), merges SFT before GRPO, and trains SFT for 2 epochs. The exported offline GGUF (`Qwen2.5-1.5B-Instruct.Q4_K_M.gguf`) uses the verified **SFT** checkpoint.
 
 ### Example Indonesian Output (`ai-tool-calling` SFT)
 **Input:** `"makan siang nasi padang 32rb"`
