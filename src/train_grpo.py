@@ -58,6 +58,7 @@ def main() -> None:
     parser.add_argument("--config", default="configs/config.yaml", help="Path to config YAML.")
     parser.add_argument("--model", default=None, help="Override starting model/adapter path (e.g. outputs/ai-tool-calling-sft).")
     parser.add_argument("--max-steps", type=int, default=None, help="Override max training steps.")
+    parser.add_argument("--max-train-samples", type=int, default=0, help="Optional cap on GRPO prompt pool (0 = all).")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -125,6 +126,11 @@ def main() -> None:
         )
 
     raw_rows = load_jsonl(train_path)
+    if args.max_train_samples > 0 and len(raw_rows) > args.max_train_samples:
+        import random
+        rng = random.Random(data_cfg["seed"])
+        rng.shuffle(raw_rows)
+        raw_rows = raw_rows[: args.max_train_samples]
     dataset = Dataset.from_list(raw_rows)
     print(f"[INFO] Loaded {len(dataset)} GRPO training prompts from {train_path}")
 

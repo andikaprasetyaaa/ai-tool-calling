@@ -30,6 +30,8 @@ brief reasoning about which tool and arguments to use
 
 TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
 TOOLS_BLOCK_RE = re.compile(r"<tools>\s*(.*?)\s*</tools>", re.DOTALL)
+GLAIVE_USER_RE = re.compile(r"USER:\s*(.*?)\s*ASSISTANT:", re.DOTALL)
+GLAIVE_FC_RE = re.compile(r"<functioncall>\s*(\{.*?\})\s*(?:<\|endoftext\|>|FUNCTION RESPONSE:|USER:|ASSISTANT:|$)", re.DOTALL)
 
 
 def load_config(path: str) -> Dict[str, Any]:
@@ -193,6 +195,89 @@ def split_id_dataset(
     return shuffled[:split_idx], shuffled[split_idx:]
 
 
+def _extract_json_objects(text: str) -> List[Dict[str, Any]]:
+    """Extract all top-level JSON objects from a raw string using raw_decode."""
+    decoder = json.JSONDecoder()
+    objs: List[Dict[str, Any]] = []
+    idx = 0
+    while idx < len(text):
+        brace = text.find("{", idx)
+        if brace == -1:
+            break
+        try:
+            obj, end = decoder.raw_decode(text, brace)
+            if isinstance(obj, dict):
+                objs.append(obj)
+            idx = end
+        except json.JSONDecodeError:
+            idx = brace + 1
+    return objs
+
+
+def parse_glaive_row(
+    row: Dict[str, Any], idx: int, stats: Optional[Dict[str, int]] = None
+) -> Optional[Dict[str, Any]]:
+    """Parse one row from glaiveai/glaive-function-calling-v2 into our standard schema."""
+    def _skip(reason: str) -> None:
+        if stats is not None:
+            stats[reason] = stats.get(reason, 0) + 1
+
+    system_text = str(row.get("system") or "")
+    chat_text = str(row.get("chat") or "")
+    if not system_text or not chat_text:
+        _skip("missing_fields")
+        return None
+    if "<functioncall>" not in chat_text:
+        _skip("no_functioncall")
+        return None
+
+    tools_raw = _extract_json_objects(system_text)
+    tools = [normalize_tool_schema(t) for t in tools_raw if "name" in t]
+    if not tools:
+        _skip("no_tools")
+        return None
+
+    u_match = GLAIVE_USER_RE.search(chat_text)
+    if not u_match:
+        _skip("no_user_msg")
+        return None
+    user_msg = u_match.group(1).strip()
+    if not user_msg:
+        _skip("empty_user_msg")
+        return None
+
+    fc_match = GLAIVE_FC_RE.search(chat_text)
+    if not fc_match:
+        _skip("no_fc_match")
+        return None
+
+    raw_fc = fc_match.group(1).strip()
+    call_obj = _safe_parse_obj(raw_fc)
+    if not isinstance(call_obj, dict) or "name" not in call_obj:
+        # Handle Glaive's common single-quoted arguments string: {"name": "x", "arguments": '{"a": 1}'}
+        fixed = raw_fc.replace("'{", "{").replace("}'", "}")
+        call_obj = _safe_parse_obj(fixed)
+    if not isinstance(call_obj, dict) or "name" not in call_obj:
+        _skip("bad_fc_json")
+        return None
+
+    args_obj = call_obj.get("arguments", {})
+    if isinstance(args_obj, str):
+        args_obj = _safe_parse_obj(args_obj) or {}
+    if not isinstance(args_obj, dict):
+        args_obj = {}
+
+    expected_call = {"name": str(call_obj["name"]), "arguments": args_obj}
+    return {
+        "id": f"en_{idx}",
+        "language": "en",
+        "tools": tools,
+        "user": user_msg,
+        "expected": expected_call,
+        "prompt": build_prompt_messages(tools, user_msg),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Prepare bilingual EN+ID GRPO dataset.")
     parser.add_argument("--config", default="configs/config.yaml", help="Path to config YAML.")
@@ -202,13 +287,23 @@ def main() -> None:
     data_cfg = cfg["data"]
     rng = random.Random(data_cfg["seed"])
 
-    print(f"[INFO] Loading Hugging Face dataset: {data_cfg['hf_dataset']} ({data_cfg['hf_subset']})")
-    raw_ds = load_dataset(data_cfg["hf_dataset"], data_cfg["hf_subset"], split="train")
+    hf_dataset = data_cfg["hf_dataset"]
+    hf_subset = data_cfg.get("hf_subset")
+    print(f"[INFO] Loading Hugging Face dataset: {hf_dataset} (subset={hf_subset})")
+    if hf_subset:
+        raw_ds = load_dataset(hf_dataset, hf_subset, split="train")
+    else:
+        raw_ds = load_dataset(hf_dataset, split="train")
 
+    is_glaive = "glaive" in hf_dataset.lower()
     en_records = []
     skip_stats: Dict[str, int] = {}
     for idx, row in enumerate(raw_ds):
-        parsed = parse_hermes_row(row, idx, stats=skip_stats)
+        parsed = (
+            parse_glaive_row(row, idx, stats=skip_stats)
+            if is_glaive
+            else parse_hermes_row(row, idx, stats=skip_stats)
+        )
         if parsed is not None:
             en_records.append(parsed)
 

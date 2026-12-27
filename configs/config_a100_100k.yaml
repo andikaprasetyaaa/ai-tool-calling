@@ -1,0 +1,54 @@
+# Overnight large-scale preset for NVIDIA A100 (40GB/80GB).
+# Dataset: glaiveai/glaive-function-calling-v2 (~113k raw rows, ~50k-60k valid single-turn tool calls)
+# + 60 curated casual Indonesian prompts (upsampled to stay visible in the mix).
+
+model:
+  base_model: "unsloth/Qwen2.5-7B-Instruct-bnb-4bit"
+  max_seq_length: 2048
+  load_in_4bit: true
+  lora_r: 32
+  lora_alpha: 32
+  lora_dropout: 0.0
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+data:
+  hf_dataset: "glaiveai/glaive-function-calling-v2"
+  hf_subset: null
+  max_en_train: 100000
+  max_en_eval: 300
+  id_seed_path: "data/id_eval_seed.jsonl"
+  id_train_ratio: 0.67
+  id_upsample: 25
+  seed: 42
+  train_output: "data/train.jsonl"
+  eval_en_output: "data/eval_en.jsonl"
+  eval_id_output: "data/eval_id.jsonl"
+
+grpo:
+  output_dir: "outputs/ai-tool-calling"
+  learning_rate: 2.0e-6
+  per_device_train_batch_size: 2
+  gradient_accumulation_steps: 4
+  num_generations: 8
+  max_prompt_length: 1024
+  max_completion_length: 512
+  max_steps: 150
+  logging_steps: 5
+  save_steps: 50
+  warmup_ratio: 0.1
+  weight_decay: 0.01
+  lr_scheduler_type: "cosine"
+  optim: "adamw_8bit"
+  beta: 0.04
+
+export:
+  merged_dir: "outputs/ai-tool-calling-merged"
+  gguf_dir: "outputs/ai-tool-calling-gguf"
+  quantization_method: "q4_k_m"

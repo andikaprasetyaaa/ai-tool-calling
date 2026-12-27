@@ -46,6 +46,7 @@ def main() -> None:
     parser.add_argument("--config", default="configs/config.yaml", help="Path to config YAML.")
     parser.add_argument("--output-dir", default="outputs/ai-tool-calling-sft", help="Where to save SFT adapter.")
     parser.add_argument("--epochs", type=float, default=2.0, help="Number of SFT warmup epochs.")
+    parser.add_argument("--save-steps", type=int, default=500, help="Save checkpoint every N steps for long runs.")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -94,8 +95,10 @@ def main() -> None:
         gradient_accumulation_steps=4,
         learning_rate=2.0e-4,
         num_train_epochs=args.epochs,
-        logging_steps=10,
-        save_strategy="no",
+        logging_steps=10 if len(dataset) < 5000 else 50,
+        save_strategy="steps" if len(dataset) >= 2000 else "no",
+        save_steps=args.save_steps,
+        save_total_limit=2,
         optim="adamw_8bit",
         bf16=is_bfloat16_supported(),
         fp16=not is_bfloat16_supported(),
