@@ -100,16 +100,23 @@ python -m src.demo_cli --model ai-tool-calling
 
 Evaluated on 50 held-out **EN** prompts (`NousResearch/hermes-function-calling-v1`) and 10 held-out casual **ID** prompts (`data/id_eval_seed.jsonl`).
 
-| Model | Split | Format Rate | JSON Validity | Tool Accuracy | Exact Arg Match | Avg Latency |
-|---|---|---|---|---|---|---|
-| Base `Qwen2.5-1.5B-Instruct` | EN | `0.0%` | `0.0%` | `0.0%` | `0.0%` | `2.229s` |
-| Base `Qwen2.5-1.5B-Instruct` | ID | `0.0%` | `0.0%` | `0.0%` | `0.0%` | `1.047s` |
-| **`ai-tool-calling` (SFT Warmup, 1 epoch)** | **EN** | **`96.0%`** | **`96.0%`** | **`90.0%`** | **`68.0%`** | **`1.620s`** |
-| **`ai-tool-calling` (SFT Warmup, 1 epoch)** | **ID** | **`80.0%`** | **`80.0%`** | **`60.0%`** | **`10.0%`** | **`1.112s`** |
-| `ai-tool-calling` (SFT + GRPO) | EN | _Pending_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
-| `ai-tool-calling` (SFT + GRPO) | ID | _Pending_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
+- **Strict** = requires exact `<tool_call>...</tool_call>` XML wrapper + Pydantic-valid JSON.
+- **Lenient** = extracts the first Pydantic-valid `ToolCallSchema` JSON anywhere in the output (fair baseline for raw tool-calling ability).
 
-> **Key takeaway:** On the base model, outputs failed strict `<tool_call>` XML/JSON schema parsing (`0.0%`). After a 5-minute SFT warmup on 810 bilingual examples (`EN=800, ID=10`), strict JSON validity jumped to **96.0% (EN)** and **80.0% (ID)** while cutting average English latency by **27%** (`2.229s → 1.620s`).
+| Model | Split | Strict JSON | Strict Tool | Strict Arg | Lenient JSON | Lenient Tool | Lenient Arg | Avg Latency |
+|---|---|---|---|---|---|---|---|---|
+| Base `Qwen2.5-1.5B-Instruct` | EN | `0.0%` | `0.0%` | `0.0%` | `70.0%` | `62.0%` | `46.0%` | `2.204s` |
+| Base `Qwen2.5-1.5B-Instruct` | ID | `0.0%` | `0.0%` | `0.0%` | `100.0%` | `90.0%` | `20.0%` | `1.019s` |
+| **`ai-tool-calling` (SFT, 1 epoch)** | **EN** | **`96.0%`** | **`90.0%`** | **`68.0%`** | **`96.0%`** | **`90.0%`** | **`68.0%`** | **`1.584s`** |
+| **`ai-tool-calling` (SFT, 1 epoch)** | **ID** | **`80.0%`** | **`60.0%`** | **`10.0%`** | **`80.0%`** | **`60.0%`** | **`10.0%`** | **`1.076s`** |
+| `ai-tool-calling` (GRPO, 60 steps)* | EN | `0.0%` | `0.0%` | `0.0%` | `72.0%` | `64.0%` | `48.0%` | `2.636s` |
+| `ai-tool-calling` (GRPO, 60 steps)* | ID | `0.0%` | `0.0%` | `0.0%` | `100.0%` | `90.0%` | `20.0%` | `1.176s` |
+
+### Key Takeaways (Honest Analysis)
+1. **Why Base scored `0.0%` on Strict:** Base `Qwen2.5-1.5B-Instruct` actually produces valid raw JSON (`70.0%` EN / `100.0%` ID lenient), but fails strict `<tool_call>` XML formatting required by automated parsers.
+2. **SFT delivered the biggest real gain:** After 5 minutes on T4 (`810` examples: `EN=800, ID=10`), **EN Strict JSON** jumped to **`96.0%`** (Lenient JSON `+26%`, Tool Accuracy `+28%`, Exact Arg `+22%`) and average latency dropped **28%** (`2.204s → 1.584s`).
+3. **Why ID Lenient Tool dipped after SFT (`90% → 60%`):** With only `10` Indonesian training rows vs `800` English rows, mild language/domain skew reduced Indonesian flexibility. Scaling the Indonesian subset is the top next improvement.
+4. **\*About the GRPO 60-step run:** `outputs/ai-tool-calling` remained close to the base distribution (`+2%` lenient EN, `0%` strict XML), indicating the GRPO adapter run did not preserve the SFT formatting policy. The exported offline GGUF (`Qwen2.5-1.5B-Instruct.Q4_K_M.gguf`) uses the verified **SFT** checkpoint.
 
 ### Example Indonesian Output (`ai-tool-calling` SFT)
 **Input:** `"makan siang nasi padang 32rb"`
