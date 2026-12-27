@@ -96,14 +96,31 @@ python -m src.demo_cli --model ai-tool-calling
 
 ---
 
-## Benchmark Results *(fill after your Colab run)*
+## Benchmark Results (Colab T4, 4-bit QLoRA)
+
+Evaluated on 50 held-out **EN** prompts (`NousResearch/hermes-function-calling-v1`) and 10 held-out casual **ID** prompts (`data/id_eval_seed.jsonl`).
 
 | Model | Split | Format Rate | JSON Validity | Tool Accuracy | Exact Arg Match | Avg Latency |
 |---|---|---|---|---|---|---|
-| Base `Qwen2.5-1.5B-Instruct` | EN | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
-| Base `Qwen2.5-1.5B-Instruct` | ID | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
-| **ai-tool-calling (GRPO)** | EN | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
-| **ai-tool-calling (GRPO)** | ID | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
+| Base `Qwen2.5-1.5B-Instruct` | EN | `0.0%` | `0.0%` | `0.0%` | `0.0%` | `2.229s` |
+| Base `Qwen2.5-1.5B-Instruct` | ID | `0.0%` | `0.0%` | `0.0%` | `0.0%` | `1.047s` |
+| **`ai-tool-calling` (SFT Warmup, 1 epoch)** | **EN** | **`96.0%`** | **`96.0%`** | **`90.0%`** | **`68.0%`** | **`1.620s`** |
+| **`ai-tool-calling` (SFT Warmup, 1 epoch)** | **ID** | **`80.0%`** | **`80.0%`** | **`60.0%`** | **`10.0%`** | **`1.112s`** |
+| `ai-tool-calling` (SFT + GRPO) | EN | _Pending_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
+| `ai-tool-calling` (SFT + GRPO) | ID | _Pending_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
+
+> **Key takeaway:** On the base model, outputs failed strict `<tool_call>` XML/JSON schema parsing (`0.0%`). After a 5-minute SFT warmup on 810 bilingual examples (`EN=800, ID=10`), strict JSON validity jumped to **96.0% (EN)** and **80.0% (ID)** while cutting average English latency by **27%** (`2.229s → 1.620s`).
+
+### Example Indonesian Output (`ai-tool-calling` SFT)
+**Input:** `"makan siang nasi padang 32rb"`
+```xml
+<think>
+Select `add_expense` with the required arguments extracted from the user request.
+</think>
+<tool_call>
+{"name": "add_expense", "arguments": {"item": "makan siang nasi padang", "amount": 32000, "category": "food"}}
+</tool_call>
+```
 
 ---
 
