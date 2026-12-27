@@ -86,9 +86,32 @@ def normalize_tool_schema(tool: Dict[str, Any]) -> Dict[str, Any]:
     return tool
 
 
-def parse_hermes_row(row: Dict[str, Any], idx: int) -> Optional[Dict[str, Any]]:
+def parse_tools_field(raw_tools: Any) -> Optional[List[Dict[str, Any]]]:
+    """Parse tools from a top-level Hugging Face column (string, list, or dict)."""
+    if not raw_tools:
+        return None
+    if isinstance(raw_tools, str):
+        parsed = _safe_parse_obj(raw_tools.strip())
+    else:
+        parsed = raw_tools
+    if isinstance(parsed, list):
+        tools = [normalize_tool_schema(t) for t in parsed if isinstance(t, dict)]
+        return tools if tools else None
+    if isinstance(parsed, dict):
+        return [normalize_tool_schema(parsed)]
+    return None
+
+
+def parse_hermes_row(
+    row: Dict[str, Any], idx: int, stats: Optional[Dict[str, int]] = None
+) -> Optional[Dict[str, Any]]:
+    def _skip(reason: str) -> None:
+        if stats is not None:
+            stats[reason] = stats.get(reason, 0) + 1
+
     conversations = row.get("conversations") or []
     if not conversations:
+        _skip("no_conversations")
         return None
 
     system_msg = ""
@@ -98,30 +121,36 @@ def parse_hermes_row(row: Dict[str, Any], idx: int) -> Optional[Dict[str, Any]]:
     for msg in conversations:
         role = msg.get("from") or msg.get("role") or ""
         value = msg.get("value") or msg.get("content") or ""
-        if role in ("system",):
+        if role == "system":
             system_msg = value
         elif role in ("human", "user") and not user_msg:
             user_msg = value.strip()
         elif role in ("gpt", "assistant") and expected_call is None:
             m = TOOL_CALL_RE.search(value)
-            if m:
-                call_obj = _safe_parse_obj(m.group(1).strip())
-                if isinstance(call_obj, dict) and "name" in call_obj and "arguments" in call_obj:
-                    args_obj = call_obj["arguments"]
-                    if isinstance(args_obj, str):
-                        args_obj = _safe_parse_obj(args_obj) or {}
-                    expected_call = {
-                        "name": call_obj["name"],
-                        "arguments": args_obj if isinstance(args_obj, dict) else {},
-                    }
-                else:
-                    return None
+            raw_call = m.group(1).strip() if m else value.strip()
+            call_obj = _safe_parse_obj(raw_call)
+            if isinstance(call_obj, dict) and "name" in call_obj:
+                args_obj = call_obj.get("arguments", {})
+                if isinstance(args_obj, str):
+                    args_obj = _safe_parse_obj(args_obj) or {}
+                expected_call = {
+                    "name": call_obj["name"],
+                    "arguments": args_obj if isinstance(args_obj, dict) else {},
+                }
+            elif m:
+                _skip("bad_tool_call_json")
+                return None
 
-    if not system_msg or not user_msg or expected_call is None:
+    if not user_msg:
+        _skip("no_user_msg")
+        return None
+    if expected_call is None:
+        _skip("no_tool_call")
         return None
 
-    tools = parse_hermes_tools(system_msg)
+    tools = parse_tools_field(row.get("tools")) or parse_hermes_tools(system_msg)
     if not tools:
+        _skip("no_tools")
         return None
 
     return {
@@ -177,16 +206,18 @@ def main() -> None:
     raw_ds = load_dataset(data_cfg["hf_dataset"], data_cfg["hf_subset"], split="train")
 
     en_records = []
+    skip_stats: Dict[str, int] = {}
     for idx, row in enumerate(raw_ds):
-        parsed = parse_hermes_row(row, idx)
+        parsed = parse_hermes_row(row, idx, stats=skip_stats)
         if parsed is not None:
             en_records.append(parsed)
 
-    print(f"[INFO] Parsed {len(en_records)} valid single-turn EN tool-calling records.")
+    print(f"[INFO] Parsed {len(en_records)} valid single-turn EN tool-calling records. Skip stats: {skip_stats}")
     if not en_records and len(raw_ds) > 0:
         print(f"[WARN] 0 EN rows parsed! Sample row keys={list(raw_ds[0].keys())}")
         sample_conv = raw_ds[0].get("conversations", [])[:3]
-        print(f"[WARN] Sample conversations preview={str(sample_conv)[:600]}")
+        print(f"[WARN] Sample conversations preview={str(sample_conv)[:1000]}")
+        print(f"[WARN] Sample gpt msg={str([m for m in raw_ds[0].get('conversations', []) if m.get('from') in ('gpt', 'assistant')][:1])[:500]}")
     rng.shuffle(en_records)
 
     n_eval = min(data_cfg["max_en_eval"], len(en_records) // 5)
