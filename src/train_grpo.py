@@ -27,6 +27,32 @@ def load_jsonl(path: str) -> List[Dict[str, Any]]:
     return rows
 
 
+def _wrap_reward_preserve_special_tokens(fn, tokenizer, state):
+    """Ensure Qwen2.5 <tool_call>/<\/tool_call> special tokens are never stripped in GRPO rewards."""
+    def wrapped(completions, **kwargs):
+        comp_ids = kwargs.get("completion_ids")
+        if comp_ids is not None:
+            decoded = []
+            for ids in comp_ids:
+                txt = tokenizer.decode(ids, skip_special_tokens=False)
+                for tok in ("<|im_end|>", "<|endoftext|>", "<|im_start|>"):
+                    txt = txt.replace(tok, "")
+                decoded.append(txt.strip())
+            completions_to_score = decoded
+        else:
+            completions_to_score = completions
+
+        if not state["logged"] and completions_to_score:
+            state["logged"] = True
+            sample = str(completions_to_score[0])[:240]
+            print(f"[DEBUG] First GRPO rollout seen by reward ({fn.__name__}): {sample!r}")
+
+        return fn(completions_to_score, **kwargs)
+
+    wrapped.__name__ = fn.__name__
+    return wrapped
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run GRPO fine-tuning with Unsloth.")
     parser.add_argument("--config", default="configs/config.yaml", help="Path to config YAML.")
@@ -107,10 +133,16 @@ def main() -> None:
 
     training_args = GRPOConfig(**grpo_kwargs)
 
+    reward_state = {"logged": False}
+    wrapped_rewards = [
+        _wrap_reward_preserve_special_tokens(fn, tokenizer, reward_state)
+        for fn in ALL_REWARD_FUNCS
+    ]
+
     trainer = GRPOTrainer(
         model=model,
         processing_class=tokenizer,
-        reward_funcs=ALL_REWARD_FUNCS,
+        reward_funcs=wrapped_rewards,
         args=training_args,
         train_dataset=dataset,
     )

@@ -38,7 +38,7 @@ def _extract_text(completion: Any) -> str:
 
 
 def parse_tool_call(text: str) -> Tuple[Optional[ToolCallSchema], Optional[str]]:
-    """Extract and validate <tool_call>{...}</tool_call> using Pydantic."""
+    """Extract and validate strict <tool_call>{...}</tool_call> using Pydantic."""
     match = TOOL_CALL_RE.search(text)
     if not match:
         return None, "missing_tool_call_tag"
@@ -52,6 +52,34 @@ def parse_tool_call(text: str) -> Tuple[Optional[ToolCallSchema], Optional[str]]
         return parsed, None
     except ValidationError:
         return None, "schema_mismatch"
+
+
+def parse_tool_call_lenient(text: str) -> Tuple[Optional[ToolCallSchema], Optional[str]]:
+    """Extract and validate the first valid ToolCallSchema JSON even without <tool_call> tags."""
+    strict_parsed, _ = parse_tool_call(text)
+    if strict_parsed is not None:
+        return strict_parsed, None
+
+    decoder = json.JSONDecoder()
+    idx = 0
+    found_json = False
+    while idx < len(text):
+        brace = text.find("{", idx)
+        if brace == -1:
+            break
+        try:
+            obj, end = decoder.raw_decode(text, brace)
+            found_json = True
+            if isinstance(obj, dict) and "name" in obj and "arguments" in obj:
+                try:
+                    return ToolCallSchema.model_validate(obj), None
+                except ValidationError:
+                    pass
+            idx = end
+        except json.JSONDecodeError:
+            idx = brace + 1
+
+    return None, "schema_mismatch" if found_json else "no_json_found"
 
 
 def _normalize_value(val: Any) -> Any:

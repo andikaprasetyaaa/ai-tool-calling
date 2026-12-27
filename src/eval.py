@@ -17,7 +17,7 @@ from typing import Any, Dict, List
 import yaml
 from tqdm import tqdm
 
-from src.rewards import _normalize_value, parse_tool_call
+from src.rewards import _normalize_value, parse_tool_call, parse_tool_call_lenient
 
 
 def load_config(path: str) -> Dict[str, Any]:
@@ -37,33 +37,43 @@ def load_jsonl(path: str) -> List[Dict[str, Any]]:
 
 def score_prediction(prediction_text: str, expected: Dict[str, Any]) -> Dict[str, bool]:
     has_tag = "<tool_call>" in prediction_text and "</tool_call>" in prediction_text
-    parsed, _ = parse_tool_call(prediction_text)
-    if parsed is None:
-        return {
-            "has_tag": has_tag,
-            "valid_json": False,
-            "tool_match": False,
-            "arg_match": False,
-        }
-
     exp_name = expected.get("name")
     exp_args = {k: _normalize_value(v) for k, v in (expected.get("arguments") or {}).items()}
-    pred_args = {k: _normalize_value(v) for k, v in (parsed.arguments or {}).items()}
 
-    tool_match = parsed.name == exp_name
-    arg_match = tool_match and (pred_args == exp_args)
+    def _check(parsed):
+        if parsed is None:
+            return False, False, False
+        pred_args = {k: _normalize_value(v) for k, v in (parsed.arguments or {}).items()}
+        tool_ok = parsed.name == exp_name
+        arg_ok = tool_ok and (pred_args == exp_args)
+        return True, tool_ok, arg_ok
+
+    strict_json, strict_tool, strict_arg = _check(parse_tool_call(prediction_text)[0])
+    lenient_json, lenient_tool, lenient_arg = _check(parse_tool_call_lenient(prediction_text)[0])
+
     return {
         "has_tag": has_tag,
-        "valid_json": True,
-        "tool_match": tool_match,
-        "arg_match": arg_match,
+        "valid_json": strict_json,
+        "tool_match": strict_tool,
+        "arg_match": strict_arg,
+        "lenient_json": lenient_json,
+        "lenient_tool": lenient_tool,
+        "lenient_arg": lenient_arg,
     }
 
 
 def evaluate_split(model: Any, tokenizer: Any, rows: List[Dict[str, Any]], max_new_tokens: int) -> Dict[str, Any]:
     import torch
 
-    totals = {"has_tag": 0, "valid_json": 0, "tool_match": 0, "arg_match": 0}
+    totals = {
+        "has_tag": 0,
+        "valid_json": 0,
+        "tool_match": 0,
+        "arg_match": 0,
+        "lenient_json": 0,
+        "lenient_tool": 0,
+        "lenient_arg": 0,
+    }
     latencies: List[float] = []
     samples = []
 
@@ -112,6 +122,9 @@ def evaluate_split(model: Any, tokenizer: Any, rows: List[Dict[str, Any]], max_n
         "json_validity_pct": round(100.0 * totals["valid_json"] / n, 2),
         "tool_accuracy_pct": round(100.0 * totals["tool_match"] / n, 2),
         "exact_arg_match_pct": round(100.0 * totals["arg_match"] / n, 2),
+        "lenient_json_pct": round(100.0 * totals["lenient_json"] / n, 2),
+        "lenient_tool_pct": round(100.0 * totals["lenient_tool"] / n, 2),
+        "lenient_arg_pct": round(100.0 * totals["lenient_arg"] / n, 2),
         "avg_latency_sec": round(sum(latencies) / n, 3),
         "samples": samples,
     }
@@ -153,10 +166,13 @@ def main() -> None:
         metrics = evaluate_split(model, tokenizer, rows, args.max_new_tokens)
         report["splits"][label] = metrics
         print(
-            f"  [{label.upper()}] JSON={metrics['json_validity_pct']}% | "
-            f"Tool={metrics['tool_accuracy_pct']}% | "
-            f"ExactArg={metrics['exact_arg_match_pct']}% | "
+            f"  [{label.upper()}] STRICT  JSON={metrics['json_validity_pct']}% | "
+            f"Tool={metrics['tool_accuracy_pct']}% | ExactArg={metrics['exact_arg_match_pct']}% | "
             f"Latency={metrics['avg_latency_sec']}s"
+        )
+        print(
+            f"  [{label.upper()}] LENIENT JSON={metrics['lenient_json_pct']}% | "
+            f"Tool={metrics['lenient_tool_pct']}% | ExactArg={metrics['lenient_arg_pct']}%"
         )
 
     os.makedirs(os.path.dirname(args.output), exist_ok=True)
